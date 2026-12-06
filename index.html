@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>リズムタップゲーム</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @keyframes beatPulse {
+    0%{transform:scale(1);box-shadow:0 0 0 0 rgba(99,102,241,0.6)}
+    50%{transform:scale(1.08);box-shadow:0 0 0 12px rgba(99,102,241,0)}
+    100%{transform:scale(1);box-shadow:0 0 0 0 rgba(99,102,241,0)}
+  }
+  .beat-pulse { animation: beatPulse 0.15s ease; }
+
+  @keyframes judgeAnim {
+    0%{opacity:1;transform:translateY(0) scale(1)}
+    80%{opacity:1;transform:translateY(-30px) scale(1.2)}
+    100%{opacity:0;transform:translateY(-50px) scale(0.9)}
+  }
+  .judge-pop { animation: judgeAnim 0.8s ease forwards; }
+
+  @keyframes missAnim {
+    0%,100%{transform:translateX(0)}
+    25%{transform:translateX(-8px)}
+    75%{transform:translateX(8px)}
+  }
+  .miss-shake { animation: missAnim 0.3s ease; }
+
+  .beat-node {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 20px; font-weight: bold;
+    transition: all 0.1s;
+    border: 3px solid transparent;
+  }
+  .beat-node.active {
+    transform: scale(1.2);
+    box-shadow: 0 0 16px rgba(99,102,241,0.8);
+  }
+  .beat-node.hit-perfect { background: #059669 !important; }
+  .beat-node.hit-great { background: #0284c7 !important; }
+  .beat-node.hit-miss { background: #dc2626 !important; }
+
+  .tap-btn {
+    transition: all 0.1s;
+    touch-action: none;
+  }
+  .tap-btn:active { transform: scale(0.95); }
+
+  canvas { border-radius: 12px; }
+</style>
+</head>
+<body class="bg-gray-900 min-h-screen text-white">
+
+<div class="max-w-lg mx-auto p-4">
+  <div class="text-center mb-6">
+    <h1 class="text-3xl font-bold text-indigo-300 mb-1">🎵 リズムタップゲーム</h1>
+    <p class="text-sm text-gray-400">ビートに合わせてスペースキーまたはタップ！</p>
+  </div>
+
+  <!-- Settings -->
+  <div class="bg-gray-800 rounded-2xl p-4 mb-4">
+    <div class="flex flex-wrap gap-4 items-center justify-between">
+      <div class="flex items-center gap-3">
+        <label for="bpmInput" class="text-sm text-gray-400">BPM:</label>
+        <input type="number" id="bpmInput" min="60" max="200" value="120"
+          class="bg-gray-700 border border-gray-600 rounded-lg px-3 py-1 w-20 text-center font-bold focus:outline-none focus:border-indigo-500">
+      </div>
+      <div class="flex gap-2">
+        <span class="text-sm text-gray-400 self-center">難易度:</span>
+        <button class="diff-btn active px-3 py-1 rounded-lg text-sm font-bold bg-indigo-600 text-white" onclick="setDiff(1)" id="d1">★</button>
+        <button class="diff-btn px-3 py-1 rounded-lg text-sm font-bold bg-gray-700 text-gray-300" onclick="setDiff(2)" id="d2">★★</button>
+        <button class="diff-btn px-3 py-1 rounded-lg text-sm font-bold bg-gray-700 text-gray-300" onclick="setDiff(3)" id="d3">★★★</button>
+        <button class="diff-btn px-3 py-1 rounded-lg text-sm font-bold bg-gray-700 text-gray-300" onclick="setDiff(4)" id="d4">★★★★</button>
+        <button class="diff-btn px-3 py-1 rounded-lg text-sm font-bold bg-gray-700 text-gray-300" onclick="setDiff(5)" id="d5">★★★★★</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Score Bar -->
+  <div class="bg-gray-800 rounded-2xl p-4 mb-4 flex justify-between items-center">
+    <div class="text-center">
+      <div class="text-xs text-gray-400">スコア</div>
+      <div id="score" class="text-2xl font-bold text-yellow-400">0</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400">コンボ</div>
+      <div id="combo" class="text-2xl font-bold text-indigo-400">0</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400">ハイスコア</div>
+      <div id="highScore" class="text-2xl font-bold text-green-400">0</div>
+    </div>
+    <div class="text-center">
+      <div class="text-xs text-gray-400">残り</div>
+      <div id="beatsLeft" class="text-2xl font-bold text-red-400">-</div>
+    </div>
+  </div>
+
+  <!-- Visual Metronome / Beat Display -->
+  <div class="bg-gray-800 rounded-2xl p-4 mb-4 relative overflow-hidden">
+    <!-- Metronome indicator -->
+    <div class="flex justify-center mb-4">
+      <div id="metronome" class="w-14 h-14 rounded-full bg-indigo-600 flex items-center justify-center text-2xl font-bold">
+        ♩
+      </div>
+    </div>
+
+    <!-- Beat pattern display -->
+    <div id="beatPattern" class="flex justify-center gap-2 flex-wrap mb-4">
+      <!-- Beat nodes rendered here -->
+    </div>
+
+    <!-- Judge display -->
+    <div id="judgeDisplay" class="text-center h-10 relative">
+      <span id="judgeText" class="text-2xl font-bold absolute left-1/2 -translate-x-1/2"></span>
+    </div>
+
+    <!-- Canvas for timing visualization -->
+    <canvas id="timingCanvas" width="400" height="60" class="w-full"></canvas>
+  </div>
+
+  <!-- Tap Button -->
+  <div class="flex gap-3 mb-4">
+    <button id="tapBtn" class="tap-btn flex-1 bg-indigo-600 hover:bg-indigo-700 py-6 rounded-2xl font-bold text-xl transition"
+      onpointerdown="onTap(event)" disabled>
+      TAP ♪
+    </button>
+  </div>
+
+  <!-- Start / Stop -->
+  <div class="flex gap-3">
+    <button id="startBtn" onclick="startGame()"
+      class="flex-1 bg-green-600 hover:bg-green-700 py-3 rounded-xl font-bold transition">
+      ▶ スタート
+    </button>
+    <button onclick="stopGame()"
+      class="bg-gray-600 hover:bg-gray-700 px-5 py-3 rounded-xl font-bold transition">
+      ■ 停止
+    </button>
+  </div>
+
+  <!-- Result -->
+  <div id="resultPanel" class="hidden mt-4 bg-gray-800 rounded-2xl p-6 text-center">
+    <div class="text-4xl mb-2" id="resultEmoji">🎵</div>
+    <div class="text-xl font-bold mb-1" id="resultTitle"></div>
+    <div class="text-gray-400 mb-4" id="resultStats"></div>
+    <div class="flex justify-center gap-4 mb-4">
+      <div class="text-center"><div class="text-xs text-gray-400">PERFECT</div><div id="rPerfect" class="text-lg font-bold text-green-400">0</div></div>
+      <div class="text-center"><div class="text-xs text-gray-400">GREAT</div><div id="rGreat" class="text-lg font-bold text-blue-400">0</div></div>
+      <div class="text-center"><div class="text-xs text-gray-400">MISS</div><div id="rMiss" class="text-lg font-bold text-red-400">0</div></div>
+    </div>
+    <button onclick="startGame()" class="bg-indigo-600 hover:bg-indigo-700 px-6 py-3 rounded-xl font-bold transition">
+      もう一度
+    </button>
+  </div>
+</div>
+
+<script>
+function escapeHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Audio context
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function playTick(freq = 880, dur = 0.05) {
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = freq;
+    osc.type = 'square';
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + dur);
+  } catch(e) {}
+}
+
+function playHit(type) {
+  try {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    if (type === 'perfect') { osc.frequency.value = 1200; osc.type = 'sine'; }
+    else if (type === 'great') { osc.frequency.value = 900; osc.type = 'sine'; }
+    else { osc.frequency.value = 220; osc.type = 'sawtooth'; }
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.1);
+  } catch(e) {}
+}
+
+// Game state
+let state = {
+  bpm: 120,
+  difficulty: 1,
+  pattern: [],
+  beatIndex: 0,
+  score: 0,
+  combo: 0,
+  maxCombo: 0,
+  stats: { perfect: 0, great: 0, miss: 0 },
+  running: false,
+  beatTimes: [],
+  interval: null,
+  currentBeatTime: null,
+  tapAllowed: false,
+  pendingBeat: false,
+  highScore: parseInt(localStorage.getItem('rhythm_hs') || '0'),
+};
+
+// Difficulty settings: [beats, active_density]
+const DIFF_CONFIG = {
+  1: { beats: 8,  density: 0.5 },
+  2: { beats: 12, density: 0.6 },
+  3: { beats: 16, density: 0.65 },
+  4: { beats: 20, density: 0.7 },
+  5: { beats: 24, density: 0.75 },
+};
+
+function setDiff(d) {
+  state.difficulty = d;
+  document.querySelectorAll('.diff-btn').forEach((btn, i) => {
+    const isActive = i + 1 === d;
+    btn.className = `diff-btn px-3 py-1 rounded-lg text-sm font-bold ${isActive ? 'bg-indigo-600 text-white active' : 'bg-gray-700 text-gray-300'}`;
+  });
+}
+
+function generatePattern(diff) {
+  const cfg = DIFF_CONFIG[diff];
+  const pattern = [];
+  for (let i = 0; i < cfg.beats; i++) {
+    pattern.push(Math.random() < cfg.density);
+  }
+  // Ensure at least 2 active beats
+  const activeCount = pattern.filter(Boolean).length;
+  if (activeCount < 2) {
+    pattern[0] = true;
+    pattern[Math.floor(pattern.length/2)] = true;
+  }
+  return pattern;
+}
+
+function renderPattern(beatIdx) {
+  const container = document.getElementById('beatPattern');
+  container.innerHTML = state.pattern.map((active, i) => {
+    let cls = '';
+    let icon = active ? '●' : '○';
+    let bg = active ? '#374151' : '#1f2937';
+    let border = '#4b5563';
+
+    if (i < beatIdx) {
+      // past
+      bg = active ? '#1e3a2f' : '#1a1f2e';
+      border = active ? '#059669' : '#374151';
+      icon = active ? '✓' : '○';
+    } else if (i === beatIdx) {
+      bg = active ? '#4f46e5' : '#374151';
+      border = '#6366f1';
+      cls = 'active';
+    }
+    return `<div class="beat-node ${cls}" style="background:${bg};border-color:${border};" id="beat-${i}">${icon}</div>`;
+  }).join('');
+}
+
+function startGame() {
+  stopGame();
+  state.bpm = parseInt(document.getElementById('bpmInput').value) || 120;
+  state.pattern = generatePattern(state.difficulty);
+  state.beatIndex = 0;
+  state.score = 0;
+  state.combo = 0;
+  state.maxCombo = 0;
+  state.stats = { perfect: 0, great: 0, miss: 0 };
+  state.running = true;
+  state.tapAllowed = false;
+  state.pendingBeat = false;
+
+  document.getElementById('score').textContent = '0';
+  document.getElementById('combo').textContent = '0';
+  document.getElementById('beatsLeft').textContent = state.pattern.length;
+  document.getElementById('tapBtn').disabled = false;
+  document.getElementById('resultPanel').classList.add('hidden');
+  document.getElementById('highScore').textContent = state.highScore;
+
+  renderPattern(-1);
+  clearTimingCanvas();
+
+  const beatMs = (60 / state.bpm) * 1000;
+
+  // Countdown: 2 ticks before first beat
+  let countdown = 2;
+  const countdownInterval = setInterval(() => {
+    playTick(660, 0.05);
+    pulseMetronome();
+    countdown--;
+    if (countdown <= 0) {
+      clearInterval(countdownInterval);
+      scheduleBeat(0, beatMs);
+    }
+  }, beatMs);
+}
+
+function scheduleBeat(idx, beatMs) {
+  if (!state.running || idx >= state.pattern.length) {
+    // End
+    if (state.running) endGame();
+    return;
+  }
+
+  state.beatIndex = idx;
+  state.currentBeatTime = performance.now();
+  state.pendingBeat = state.pattern[idx];
+  state.tapAllowed = state.pattern[idx];
+
+  renderPattern(idx);
+  document.getElementById('beatsLeft').textContent = state.pattern.length - idx;
+
+  // Metronome sound
+  playTick(state.pattern[idx] ? 880 : 660, 0.04);
+  pulseMetronome();
+
+  // If beat is active and no tap after window, it's a miss
+  if (state.pattern[idx]) {
+    const missTimeout = setTimeout(() => {
+      if (state.pendingBeat && state.running && state.beatIndex === idx) {
+        registerMiss(idx);
+      }
+    }, beatMs * 0.9);
+    state.interval = setTimeout(() => {
+      clearTimeout(missTimeout);
+      scheduleBeat(idx + 1, beatMs);
+    }, beatMs);
+  } else {
+    state.interval = setTimeout(() => {
+      scheduleBeat(idx + 1, beatMs);
+    }, beatMs);
+  }
+}
+
+function pulseMetronome() {
+  const m = document.getElementById('metronome');
+  m.classList.remove('beat-pulse');
+  void m.offsetWidth;
+  m.classList.add('beat-pulse');
+}
+
+function onTap(e) {
+  e.preventDefault();
+  if (!state.running) return;
+
+  // Visual pulse on tap button
+  const btn = document.getElementById('tapBtn');
+  btn.classList.remove('beat-pulse');
+  void btn.offsetWidth;
+  btn.classList.add('beat-pulse');
+
+  if (!state.tapAllowed || !state.pendingBeat) {
+    // Tapped on a non-active beat
+    registerMiss(state.beatIndex);
+    return;
+  }
+
+  const now = performance.now();
+  const diff = Math.abs(now - state.currentBeatTime);
+  state.tapAllowed = false;
+  state.pendingBeat = false;
+
+  let type, pts;
+  if (diff <= 50) { type = 'perfect'; pts = 300; }
+  else if (diff <= 100) { type = 'great'; pts = 200; }
+  else { type = 'miss'; pts = 0; }
+
+  if (type === 'miss') {
+    registerMiss(state.beatIndex);
+  } else {
+    state.combo++;
+    state.maxCombo = Math.max(state.maxCombo, state.combo);
+    state.stats[type]++;
+    pts = pts + state.combo * 10;
+    state.score += pts;
+    playHit(type);
+    showJudge(type, diff);
+    document.getElementById('score').textContent = state.score;
+    document.getElementById('combo').textContent = state.combo;
+    // Highlight beat
+    const cell = document.getElementById('beat-' + state.beatIndex);
+    if (cell) {
+      cell.classList.add('hit-' + type);
+    }
+    addTimingMark(diff, type);
+  }
+}
+
+function registerMiss(idx) {
+  state.combo = 0;
+  state.stats.miss++;
+  state.pendingBeat = false;
+  state.tapAllowed = false;
+  playHit('miss');
+  showJudge('miss', 999);
+  document.getElementById('combo').textContent = '0';
+  const cell = document.getElementById('beat-' + idx);
+  if (cell) cell.classList.add('hit-miss');
+  addTimingMark(999, 'miss');
+}
+
+function showJudge(type, diff) {
+  const el = document.getElementById('judgeText');
+  const labels = { perfect: '✨ PERFECT', great: '👍 GREAT', miss: '💥 MISS' };
+  const colors = { perfect: '#10b981', great: '#3b82f6', miss: '#ef4444' };
+  el.textContent = labels[type] + (type !== 'miss' ? ` (${diff.toFixed(0)}ms)` : '');
+  el.style.color = colors[type];
+  el.classList.remove('judge-pop');
+  void el.offsetWidth;
+  el.classList.add('judge-pop');
+}
+
+// Timing canvas visualization
+const timingMarks = [];
+function clearTimingCanvas() {
+  timingMarks.length = 0;
+  const canvas = document.getElementById('timingCanvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function addTimingMark(offset, type) {
+  timingMarks.push({ offset: Math.min(offset, 200), type });
+  if (timingMarks.length > 20) timingMarks.shift();
+  drawTimingCanvas();
+}
+
+function drawTimingCanvas() {
+  const canvas = document.getElementById('timingCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // Center line (perfect)
+  ctx.fillStyle = '#374151';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#10b981';
+  ctx.fillRect(W/2 - 2, 10, 4, H-20);
+  // ±50ms lines
+  ctx.fillStyle = '#3b82f6';
+  const p50 = (50/200) * (W/2);
+  ctx.fillRect(W/2 - p50 - 1, 10, 2, H-20);
+  ctx.fillRect(W/2 + p50 - 1, 10, 2, H-20);
+
+  // Labels
+  ctx.fillStyle = '#6b7280';
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('PERFECT', W/2, H-2);
+  ctx.fillText('±50ms', W/2 - p50, H-2);
+  ctx.fillText('±50ms', W/2 + p50, H-2);
+
+  // Marks
+  const colors = { perfect: '#10b981', great: '#3b82f6', miss: '#ef4444' };
+  timingMarks.forEach((m, i) => {
+    const x = W/2 + (m.offset / 200) * (W/2) * (Math.random() > 0.5 ? 1 : -1);
+    const y = 15 + (i / timingMarks.length) * (H - 30);
+    ctx.beginPath();
+    ctx.arc(Math.max(10, Math.min(W-10, x)), y, 5, 0, Math.PI*2);
+    ctx.fillStyle = colors[m.type] || '#9ca3af';
+    ctx.fill();
+  });
+}
+
+function stopGame() {
+  state.running = false;
+  clearTimeout(state.interval);
+  document.getElementById('tapBtn').disabled = true;
+}
+
+function endGame() {
+  state.running = false;
+  clearTimeout(state.interval);
+  document.getElementById('tapBtn').disabled = true;
+
+  if (state.score > state.highScore) {
+    state.highScore = state.score;
+    localStorage.setItem('rhythm_hs', state.score);
+  }
+  document.getElementById('highScore').textContent = state.highScore;
+
+  const total = state.pattern.filter(Boolean).length;
+  const pct = total > 0 ? Math.round((state.stats.perfect + state.stats.great) / total * 100) : 0;
+  const emoji = pct >= 90 ? '🏆' : pct >= 70 ? '🎉' : pct >= 50 ? '👍' : '📚';
+
+  document.getElementById('resultPanel').classList.remove('hidden');
+  document.getElementById('resultEmoji').textContent = emoji;
+  document.getElementById('resultTitle').textContent = `スコア: ${state.score}pt・最大コンボ: ${state.maxCombo}`;
+  document.getElementById('resultStats').textContent = `達成率 ${pct}%`;
+  document.getElementById('rPerfect').textContent = state.stats.perfect;
+  document.getElementById('rGreat').textContent = state.stats.great;
+  document.getElementById('rMiss').textContent = state.stats.miss;
+}
+
+// Keyboard control
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && e.target === document.body) {
+    e.preventDefault();
+    if (state.running) onTap(e);
+  }
+});
+
+// Init
+document.getElementById('highScore').textContent = state.highScore;
+renderPattern(-1);
+</script>
+</body>
+</html>
